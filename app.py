@@ -182,6 +182,30 @@ def Page():
         }
 
         @media (max-width: 600px) {
+            *,
+            *::before,
+            *::after {
+                box-sizing: border-box;
+            }
+
+            html,
+            body,
+            #root,
+            #solara-main,
+            #solara-main .v-application,
+            #solara-main .v-application__wrap,
+            #solara-main .v-main,
+            #solara-main .v-container {
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
+            }
+
+            #solara-main .v-container {
+                padding-right: 12px;
+                padding-left: 12px;
+            }
+
             #solara-main .v-row,
             #solara-main .v-col,
             #solara-main .v-card {
@@ -189,22 +213,47 @@ def Page():
                 max-width: 100%;
             }
 
+            #solara-main .v-row {
+                width: 100%;
+                margin-right: 0 !important;
+                margin-left: 0 !important;
+            }
+
+            #solara-main .v-col {
+                flex: 0 0 100%;
+                width: 100%;
+                padding-right: 6px;
+                padding-left: 6px;
+            }
+
+            #solara-main .v-card,
+            #solara-main .leaflet-container,
+            #solara-main .js-plotly-plot,
+            #solara-main .solara-dataframe {
+                width: 100%;
+                min-width: 0;
+            }
+
             #solara-main .v-card-title,
             #solara-main .v-card-subtitle,
             #solara-main p,
             #solara-main h1,
             #solara-main h2,
-            #solara-main h3 {
+            #solara-main h3,
+            #solara-main td,
+            #solara-main th {
                 overflow-wrap: anywhere;
             }
 
             #solara-main .leaflet-container {
                 width: 100% !important;
-                max-width: 100%;
+                max-width: 100% !important;
                 height: 380px !important;
             }
 
-            #solara-main .leaflet-control-layers {
+            #solara-main .leaflet-control-layers,
+            #solara-main .leaflet-control-layers-expanded {
+                max-width: calc(100% - 48px);
                 max-height: 45%;
                 overflow-y: auto;
             }
@@ -214,18 +263,30 @@ def Page():
             #solara-main .svg-container {
                 width: 100% !important;
                 max-width: 100% !important;
+                min-width: 0 !important;
             }
 
             #solara-main .v-table__wrapper,
             #solara-main .v-data-table__wrapper {
+                width: 100%;
                 max-width: 100%;
+                min-width: 0;
                 overflow-x: auto !important;
+                overscroll-behavior-x: contain;
             }
 
             #solara-main .v-table__wrapper table,
             #solara-main .v-data-table__wrapper table,
             #solara-main table {
                 min-width: 620px;
+            }
+
+            #solara-main .solara-dataframe,
+            #solara-main .solara-dataframe > div {
+                max-width: 100%;
+                min-width: 0;
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
             }
         }
         """
