@@ -14,6 +14,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=user . .
 
-# HuggingFace Spaces 使用 7860 埠（README 開頭的 app_port）
+# Render 會透過 PORT 指定服務埠；7860 是本機 Docker 執行時的預設值。
 EXPOSE 7860
-CMD ["solara", "run", "app.py", "--host=0.0.0.0", "--port=7860", "--production"]
+CMD ["sh", "-c", "exec solara run app.py --host=0.0.0.0 --port=${PORT:-7860} --production"]

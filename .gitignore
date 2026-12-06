@@ -1,6 +1,12 @@
 # 金鑰與密碼：絕對不能 commit
 .env
+.env.local
+.env.production
+credentials.json
+secrets.json
 *.key
+*.pem
+*.p12
 *token*.txt
 secrets/
 
