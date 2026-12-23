@@ -1,14 +1,17 @@
 """屏東縣 YouBike 2.0 站點即時狀態地圖。"""
 
+import atexit
 import gzip
 import json
 
+import duckdb
 from ipyleaflet import TileLayer
 from leafmap.leafmap import Map as LeafmapMap
 import pandas as pd
 import plotly.express as px
 import solara
 
+import history
 from tdx import 即時模式, 快照資料夾, 取得即時資料
 
 狀態們 = ["正常", "空車", "滿站", "暫停營運"]
@@ -171,7 +174,7 @@ def 摘要卡片(標題, 數值, 顏色, 說明=None):
 
 
 @solara.component
-def Page():
+def 即時資料頁():
     solara.Title("屏東縣 YouBike 站點即時狀態")
     solara.Style(
         """
@@ -192,10 +195,17 @@ def Page():
             body,
             #root,
             #solara-main,
+            main,
+            .v-application,
+            .v-application__wrap,
+            .v-main,
+            .v-container,
+            .v-sheet,
             #solara-main .v-application,
             #solara-main .v-application__wrap,
             #solara-main .v-main,
-            #solara-main .v-container {
+            #solara-main .v-container,
+            #solara-main .v-sheet {
                 width: 100%;
                 max-width: 100%;
                 min-width: 0;
@@ -208,20 +218,27 @@ def Page():
 
             #solara-main .v-row,
             #solara-main .v-col,
-            #solara-main .v-card {
+            #solara-main .v-card,
+            #solara-main .jupyter-widgets,
+            #solara-main .widget-box,
+            #solara-main .solara-markdown {
                 min-width: 0;
                 max-width: 100%;
             }
 
             #solara-main .v-row {
                 width: 100%;
+                max-width: 100%;
                 margin-right: 0 !important;
                 margin-left: 0 !important;
             }
 
             #solara-main .v-col {
                 flex: 0 0 100%;
+                flex-basis: 100%;
                 width: 100%;
+                max-width: 100%;
+                min-width: 0;
                 padding-right: 6px;
                 padding-left: 6px;
             }
@@ -229,13 +246,24 @@ def Page():
             #solara-main .v-card,
             #solara-main .leaflet-container,
             #solara-main .js-plotly-plot,
-            #solara-main .solara-dataframe {
+            #solara-main .solara-dataframe,
+            #solara-main .jupyter-widgets,
+            #solara-main .widget-box {
                 width: 100%;
                 min-width: 0;
             }
 
+            #solara-main canvas,
+            #solara-main iframe {
+                max-width: 100%;
+            }
+
             #solara-main .v-card-title,
             #solara-main .v-card-subtitle,
+            #solara-main .solara-markdown,
+            #solara-main .solara-markdown h1,
+            #solara-main .solara-markdown h2,
+            #solara-main .solara-markdown h3,
             #solara-main p,
             #solara-main h1,
             #solara-main h2,
@@ -243,6 +271,26 @@ def Page():
             #solara-main td,
             #solara-main th {
                 overflow-wrap: anywhere;
+            }
+
+            #solara-main .solara-markdown h1,
+            #solara-main h1 {
+                display: block;
+                width: 100%;
+                max-width: 100%;
+                font-size: clamp(1.35rem, 5.8vw, 2rem);
+                line-height: 1.3;
+                white-space: normal !important;
+                overflow-wrap: anywhere;
+                word-break: normal;
+            }
+
+            #solara-main .v-card,
+            #solara-main .v-card-text,
+            #solara-main .v-card-title {
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
             }
 
             #solara-main .leaflet-container {
@@ -266,6 +314,12 @@ def Page():
                 min-width: 0 !important;
             }
 
+            #solara-main .js-plotly-plot .svg-container > svg,
+            #solara-main .js-plotly-plot .main-svg {
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+
             #solara-main .v-table__wrapper,
             #solara-main .v-data-table__wrapper {
                 width: 100%;
@@ -278,7 +332,16 @@ def Page():
             #solara-main .v-table__wrapper table,
             #solara-main .v-data-table__wrapper table,
             #solara-main table {
-                min-width: 620px;
+                width: 100% !important;
+                max-width: 100%;
+                min-width: 0 !important;
+                table-layout: fixed;
+            }
+
+            #solara-main td,
+            #solara-main th {
+                white-space: normal !important;
+                word-break: break-word;
             }
 
             #solara-main .solara-dataframe,
@@ -594,3 +657,283 @@ def Page():
             solara.Warning(
                 f"TDX 更新失敗：{資料包['錯誤']}。目前畫面保留的資料已依上方資料模式標示。"
             )
+
+
+_歷史連線 = None
+_歷史載入錯誤 = None
+
+
+def _關閉歷史連線():
+    if _歷史連線 is not None:
+        _歷史連線.close()
+
+
+atexit.register(_關閉歷史連線)
+
+
+def _取得歷史資料():
+    """第一次開啟歷史頁時載入 Parquet，之後重用同一個記憶體連線。"""
+    global _歷史連線, _歷史載入錯誤
+    if _歷史連線 is None and _歷史載入錯誤 is None:
+        try:
+            快照清單 = sorted(history.快照資料目錄.glob("*.parquet"))
+            _歷史連線 = duckdb.connect(database=":memory:")
+            history.載入歷史資料(
+                _歷史連線,
+                快照清單,
+                history.鄉鎮對照表路徑,
+            )
+        except Exception as 錯誤:
+            _歷史載入錯誤 = f"{type(錯誤).__name__}: {錯誤}"
+            if _歷史連線 is not None:
+                _歷史連線.close()
+                _歷史連線 = None
+    return _歷史連線, _歷史載入錯誤
+
+
+@solara.component
+def 歷史資料頁():
+    solara.Title("屏東縣 YouBike 歷史資料")
+    with solara.Column(
+        style={
+            "max-width": "1440px",
+            "width": "100%",
+            "margin": "0 auto",
+            "padding": "12px",
+            "box-sizing": "border-box",
+            "min-width": "0",
+        }
+    ):
+        solara.Markdown("# 屏東縣 YouBike 歷史資料")
+        solara.Markdown(
+            "資料日期：**2026/11/10**。本頁使用已保存的 14 個 Parquet 快照，"
+            "不是即時資料，也不會呼叫 TDX API。"
+        )
+
+        連線, 載入錯誤 = _取得歷史資料()
+        if 載入錯誤:
+            solara.Error(f"歷史資料載入失敗：{載入錯誤}")
+            return
+
+        try:
+            鄉鎮清單 = history.取得鄉鎮清單(連線)
+        except Exception as 錯誤:
+            solara.Error(f"無法取得鄉鎮清單：{type(錯誤).__name__}")
+            return
+        if not 鄉鎮清單:
+            solara.Warning("歷史資料中沒有可供選擇的鄉鎮。")
+            return
+
+        鄉鎮 = solara.use_reactive(鄉鎮清單[0])
+        solara.Select(
+            label="選擇鄉鎮",
+            value=鄉鎮,
+            values=鄉鎮清單,
+        )
+
+        try:
+            歷史表 = history.查詢鄉鎮歷史(連線, 鄉鎮.value)
+        except Exception as 錯誤:
+            solara.Error(f"歷史資料查詢失敗：{type(錯誤).__name__}")
+            return
+        if 歷史表.empty:
+            solara.Warning("所選鄉鎮沒有歷史資料。")
+            return
+
+        最新資料 = 歷史表.iloc[-1]
+        with solara.ColumnsResponsive(12, small=12, medium=4, large=4):
+            摘要卡片(
+                "營運中站次",
+                f"{int(最新資料['營運中站次'])} 站次",
+                狀態顏色["正常"],
+                "所選鄉鎮最新快照",
+            )
+            摘要卡片(
+                "空車站次",
+                f"{int(最新資料['空車站次'])} 站次",
+                "#D97706",
+                "營運中且可借車數為 0",
+            )
+            空車比例 = 最新資料["空車比例百分比"]
+            空車比例文字 = "無資料" if pd.isna(空車比例) else f"{空車比例:.2f}%"
+            摘要卡片(
+                "空車比例",
+                空車比例文字,
+                "#440154",
+                "最新快照的空車站次比例",
+            )
+
+        趨勢圖 = px.line(
+            歷史表,
+            x="快照時間",
+            y=["營運中站次", "空車站次"],
+            markers=True,
+            title=f"{鄉鎮.value}營運中與空車站次趨勢",
+            labels={"快照時間": "快照時間", "value": "站次", "variable": "指標"},
+        )
+        趨勢圖.update_layout(height=380, margin={"l": 8, "r": 8, "t": 60, "b": 8})
+        比例圖 = px.line(
+            歷史表,
+            x="快照時間",
+            y="空車比例百分比",
+            markers=True,
+            title=f"{鄉鎮.value}空車比例趨勢",
+            labels={"快照時間": "快照時間", "空車比例百分比": "空車比例（%）"},
+        )
+        比例圖.update_layout(height=320, margin={"l": 8, "r": 8, "t": 60, "b": 8})
+
+        with solara.Card(title="歷史趨勢"):
+            solara.FigurePlotly(趨勢圖)
+            solara.FigurePlotly(比例圖)
+
+        solara.Markdown(f"查詢結果共 **{len(歷史表)}** 筆快照資料。")
+        with solara.Card(title="歷史資料表", style={"min-width": "0", "overflow": "hidden"}):
+            with solara.Div(style={"width": "100%", "overflow-x": "auto"}):
+                solara.DataFrame(歷史表, items_per_page=15, scrollable=True)
+
+
+@solara.component
+def Page():
+    solara.Title("屏東縣 YouBike 2.0")
+    solara.Style(
+        """
+        html,
+        body,
+        #root,
+        #solara-main {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+        }
+
+        #solara-main .js-plotly-plot,
+        #solara-main .plot-container,
+        #solara-main .svg-container,
+        #solara-main .leaflet-container,
+        #solara-main .v-card {
+            max-width: 100%;
+            min-width: 0;
+        }
+
+        @media (max-width: 600px) {
+            #solara-main,
+            #solara-main *,
+            #solara-main *::before,
+            #solara-main *::after {
+                box-sizing: border-box;
+            }
+
+            html,
+            body,
+            #root,
+            #solara-main,
+            main,
+            .v-application,
+            .v-application__wrap,
+            .v-main,
+            .v-container,
+            .v-sheet {
+                width: 100% !important;
+                max-width: 100vw !important;
+                min-width: 0 !important;
+            }
+
+            #solara-main .v-container {
+                padding-right: 12px;
+                padding-left: 12px;
+            }
+
+            #solara-main .v-row {
+                width: 100%;
+                max-width: 100%;
+                margin-right: 0 !important;
+                margin-left: 0 !important;
+            }
+
+            #solara-main .v-col {
+                flex-basis: 100%;
+                flex-shrink: 1;
+                width: 100%;
+                min-width: 0;
+                max-width: 100%;
+                padding-right: 6px;
+                padding-left: 6px;
+            }
+
+            #solara-main h1,
+            #solara-main h2,
+            #solara-main h3,
+            #solara-main p,
+            #solara-main .v-card-title,
+            #solara-main .v-card-subtitle,
+            #solara-main .v-btn__content,
+            #solara-main .v-select__selection-text {
+                max-width: 100%;
+                white-space: normal;
+                overflow-wrap: anywhere;
+                word-break: normal;
+            }
+
+            #solara-main .v-input,
+            #solara-main .v-select,
+            #solara-main .v-field,
+            #solara-main .v-card,
+            #solara-main .v-card-text {
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
+            }
+
+            #solara-main .js-plotly-plot,
+            #solara-main .plot-container,
+            #solara-main .svg-container,
+            #solara-main .leaflet-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+            }
+
+            #solara-main .js-plotly-plot .main-svg,
+            #solara-main .js-plotly-plot .svg-container,
+            #solara-main .js-plotly-plot .svg-container > svg {
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+
+            #solara-main .v-table__wrapper,
+            #solara-main .v-data-table__wrapper,
+            #solara-main .solara-dataframe,
+            #solara-main .solara-dataframe > div {
+                width: 100%;
+                max-width: 100%;
+                min-width: 0;
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
+            }
+
+            #solara-main table {
+                width: max-content;
+                min-width: 100%;
+                max-width: none;
+                table-layout: auto;
+            }
+
+            #solara-main th,
+            #solara-main td,
+            #solara-main .v-card-title,
+            #solara-main .v-card-subtitle {
+                overflow-wrap: anywhere;
+            }
+        }
+        """
+    )
+    頁面 = solara.use_reactive("即時資料")
+    solara.Select(
+        label="資料頁面",
+        value=頁面,
+        values=["即時資料", "歷史資料"],
+    )
+    if 頁面.value == "歷史資料":
+        歷史資料頁()
+    else:
+        即時資料頁()
